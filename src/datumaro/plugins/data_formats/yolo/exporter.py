@@ -295,14 +295,10 @@ class YoloUltralyticsExporter(YoloExporter):
             if not (status == ItemStatus.removed or not item.media):
                 continue
 
-            if subset == DEFAULT_SUBSET_NAME:
-                subset = YoloPath.DEFAULT_SUBSET_NAME
-            subset_dir = osp.join(save_dir, "obj_%s_data" % subset)
-
-            image_path = osp.join(subset_dir, conv._make_image_filename(item))
+            image_path = osp.join(save_dir, "images", subset, conv._make_image_filename(item))
             if osp.isfile(image_path):
                 os.remove(image_path)
 
-            ann_path = osp.join(subset_dir, "%s.txt" % item.id)
+            ann_path = osp.join(save_dir, "labels", subset, "%s.txt" % item.id)
             if osp.isfile(ann_path):
                 os.remove(ann_path)
