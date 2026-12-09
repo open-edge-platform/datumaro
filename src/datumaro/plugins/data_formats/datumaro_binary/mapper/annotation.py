@@ -21,6 +21,7 @@ from datumaro.components.annotation import (
     Polygon,
     PolyLine,
     RleMask,
+    RotatedBbox,
     Shape,
 )
 
@@ -255,6 +256,20 @@ class Cuboid3dMapper(AnnotationMapper):
         )
 
 
+class RotatedBboxMapper(_ShapeMapper):
+    ann_type = AnnotationType.rotated_bbox
+
+    @classmethod
+    def forward(cls, ann: RotatedBbox) -> bytes:
+        return super().forward(ann)
+
+    @classmethod
+    def backward(cls, _bytes: bytes, offset: int = 0) -> Tuple[RotatedBbox, int]:
+        shape_dict, offset = super().backward_dict(_bytes, offset)
+        cx, cy, w, h, r = shape_dict.pop("points")
+        return RotatedBbox(cx, cy, w, h, r, **shape_dict), offset
+
+
 class EllipseMapper(_ShapeMapper):
     ann_type = AnnotationType.ellipse
 
@@ -300,6 +315,7 @@ class AnnotationListMapper(Mapper):
         AnnotationType.polyline: PolyLineMapper.backward,
         AnnotationType.polygon: PolygonMapper.backward,
         AnnotationType.bbox: BboxMapper.backward,
+        AnnotationType.rotated_bbox: RotatedBboxMapper.backward,
         AnnotationType.caption: CaptionMapper.backward,
         AnnotationType.cuboid_3d: Cuboid3dMapper.backward,
         AnnotationType.ellipse: EllipseMapper.backward,
@@ -324,6 +340,8 @@ class AnnotationListMapper(Mapper):
                 _bytearray.extend(PolygonMapper.forward(ann))
             elif isinstance(ann, Bbox):
                 _bytearray.extend(BboxMapper.forward(ann))
+            elif isinstance(ann, RotatedBbox):
+                _bytearray.extend(RotatedBboxMapper.forward(ann))
             elif isinstance(ann, Caption):
                 _bytearray.extend(CaptionMapper.forward(ann))
             elif isinstance(ann, Cuboid3d):

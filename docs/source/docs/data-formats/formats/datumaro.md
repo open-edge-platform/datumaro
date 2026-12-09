@@ -25,6 +25,7 @@ Supported annotation types:
 - `Caption`
 - `Cuboid3d`
 - `Ellipse`
+- `RotatedBbox`
 
 Supported annotation attributes:
 

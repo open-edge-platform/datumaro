@@ -23,6 +23,7 @@ from datumaro.components.annotation import (
     Polygon,
     PolyLine,
     RleMask,
+    RotatedBbox,
 )
 from datumaro.components.dataset_base import DatasetItem, SubsetBase
 from datumaro.components.errors import DatasetImportError, MediaTypeError
@@ -323,6 +324,24 @@ class JsonReader:
                             y,
                             w,
                             h,
+                            label=label_id,
+                            id=ann_id,
+                            attributes=attributes,
+                            group=group,
+                            object_id=object_id,
+                            z_order=z_order,
+                        )
+                    )
+
+                elif ann_type == AnnotationType.rotated_bbox:
+                    cx, cy, w, h, r = ann["rotated_bbox"]
+                    loaded.append(
+                        RotatedBbox(
+                            cx,
+                            cy,
+                            w,
+                            h,
+                            r,
                             label=label_id,
                             id=ann_id,
                             attributes=attributes,
