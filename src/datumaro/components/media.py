@@ -190,6 +190,15 @@ class FromDataMixin(Generic[AnyData]):
 
 
 class Image(MediaElement[np.ndarray]):
+    """Image media with array dimensions in the decoder's pixel orientation.
+
+    Datumaro does not normalize EXIF orientation for annotations. In particular, the
+    file-backed ``size`` fast path reads encoded dimensions with ``imagesize`` and does
+    not exchange width and height for quarter-turn orientations (5-8). Decoded pixel
+    orientation can depend on the selected image backend. Normalize image orientation
+    before import when annotations were created against EXIF-rotated display output.
+    """
+
     _type = MediaType.IMAGE
 
     _DEFAULT_EXT = ".png"
@@ -313,7 +322,7 @@ class ImageFromFile(FromFileMixin, Image):
 
     @property
     def size(self) -> Optional[Tuple[int, int]]:
-        """Returns (H, W)"""
+        """Returns (H, W); the metadata fast path ignores EXIF orientation."""
 
         if self._size is None:
             try:
