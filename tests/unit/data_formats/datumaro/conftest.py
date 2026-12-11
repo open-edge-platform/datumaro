@@ -27,6 +27,7 @@ from datumaro.components.annotation import (
     Polygon,
     PolyLine,
     RleMask,
+    RotatedBbox,
 )
 from datumaro.components.dataset import Dataset
 from datumaro.components.dataset_base import DatasetItem
@@ -87,6 +88,19 @@ def fxt_test_datumaro_format_dataset():
                         attributes={
                             "a": 1.5,
                             "b": "text",
+                        },
+                    ),
+                    RotatedBbox(
+                        30.5,
+                        30,
+                        40,
+                        20,
+                        45,
+                        label=2,
+                        id=6,
+                        z_order=1,
+                        attributes={
+                            "score": 0.5,
                         },
                     ),
                     Points(

@@ -32,6 +32,7 @@ from datumaro.components.annotation import (
     Polygon,
     PolyLine,
     RleMask,
+    RotatedBbox,
     Shape,
 )
 from datumaro.components.dataset_base import DatasetItem
@@ -313,6 +314,8 @@ class _SubsetWriter:
                 converted_ann = self._convert_polygon_object(ann)
             elif isinstance(ann, Bbox):
                 converted_ann = self._convert_bbox_object(ann)
+            elif isinstance(ann, RotatedBbox):
+                converted_ann = self._convert_rotated_bbox_object(ann)
             elif isinstance(ann, Caption):
                 converted_ann = self._convert_caption_object(ann)
             elif isinstance(ann, Cuboid3d):
@@ -408,6 +411,11 @@ class _SubsetWriter:
         converted = self._convert_shape_object(obj)
         converted.pop("points", None)
         converted["bbox"] = [float(p) for p in obj.get_bbox()]
+        return converted
+
+    def _convert_rotated_bbox_object(self, obj: RotatedBbox):
+        converted = self._convert_shape_object(obj)
+        converted["rotated_bbox"] = converted.pop("points")
         return converted
 
     def _convert_points_object(self, obj):
