@@ -4,6 +4,7 @@
 
 import logging as log
 from enum import Enum, auto
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -96,6 +97,22 @@ class NDR(Transform, CliPlugin):
             help="The policy to use when num_cut is smaller than result length (default: %(default)s)",
         )
         parser.add_argument("-s", "--seed", type=int, help="Random seed")
+        parser.add_argument(
+            "--dump_kept_ids",
+            default=None,
+            help="Optional output file path to write kept item IDs, one per line",
+        )
+        parser.add_argument(
+            "--save_state",
+            default=None,
+            help="Optional .npz file path to save computed feature state",
+        )
+        parser.add_argument(
+            "--load_state",
+            nargs="+",
+            default=None,
+            help="Optional .npz state file path(s) to load instead of recomputing features",
+        )
         return parser
 
     def __init__(
@@ -108,6 +125,9 @@ class NDR(Transform, CliPlugin):
         over_sample=None,
         under_sample=None,
         seed=None,
+        dump_kept_ids=None,
+        save_state=None,
+        load_state=None,
         **kwargs,
     ):
         """
@@ -195,53 +215,106 @@ class NDR(Transform, CliPlugin):
         self.under_sample = under_sample
 
         self.algorithm_specific = kwargs
+        self.dump_kept_ids_path = dump_kept_ids
+        self.save_state_path = save_state
+        if isinstance(load_state, (str, Path)):
+            self.load_state_paths = [load_state]
+        else:
+            self.load_state_paths = list(load_state) if load_state else []
+        self._sample_keys = []
+        self._embeddings = []
+        self.kept_item_id = set()
         self._initialized = False
+
+    def _extract_feature(self, item):
+        if not item.media.has_data:
+            log.debug("Skipping item %s: no image data available", item.id)
+            return None
+
+        img = item.media.data
+        # Not handle empty image, as utils/image.py if check empty
+        if len(img.shape) == 2:
+            img = np.stack((img,) * 3, axis=-1)
+        elif len(img.shape) == 3:
+            if img.shape[2] == 1:
+                img = np.stack((img[:, :, 0],) * 3, axis=-1)
+            elif img.shape[2] == 4:
+                img = img[..., :3]
+            elif img.shape[2] == 3:
+                pass
+            else:
+                raise ValueError(
+                    "Item %s: invalid image shape: unexpected number of channels (%s)" % (item.id, img.shape[2])
+                )
+        else:
+            raise ValueError(
+                "Item %s: invalid image shape: unexpected number of dimensions (%s)" % (item.id, len(img.shape))
+            )
+
+        if self.algorithm == Algorithm.gradient:
+            return self._cgrad_feature(img)
+        raise NotImplementedError
+
+    def compute_state(self, item):
+        """Compute (item_id, embedding) state for a single DatasetItem."""
+        embedding = self._extract_feature(item)
+        if embedding is None:
+            return None
+        return item.id, embedding
+
+    def append_state(self, values):
+        """Append precomputed (item_id, embedding) pairs to the internal state."""
+        for sample_id, embedding in values:
+            self._sample_keys.append(sample_id)
+            self._embeddings.append(embedding)
+
+    def save_state(self, path):
+        """Save computed sample keys and embeddings to an .npz file."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        keys = np.asarray(self._sample_keys, dtype=str)
+        embeddings = np.asarray(self._embeddings)
+        np.savez(target, sample_keys=keys, embeddings=embeddings)
+
+    def load_state(self, path):
+        """Load precomputed sample keys and embeddings from an .npz file."""
+        with np.load(path, allow_pickle=False) as data:
+            keys = data["sample_keys"].tolist()
+            embeddings = list(data["embeddings"])
+        self.append_state(zip(keys, embeddings))
+
+    def get_kept_item_ids(self):
+        """Return sorted item IDs kept after deduplication."""
+        if not self._initialized:
+            self._remove()
+            self._initialized = True
+        return sorted(self.kept_item_id)
 
     def _remove(self):
         if self.seed:
             np.random.seed(self.seed)
 
-        working_subset = self._extractor.get_subset(self.working_subset)
-        having_image = []
-        all_imgs = []
-        for item in working_subset:
-            if item.media.has_data:
-                having_image.append(item)
-                img = item.media.data
-                # Not handle empty image, as utils/image.py if check empty
-                if len(img.shape) == 2:
-                    img = np.stack((img,) * 3, axis=-1)
-                elif len(img.shape) == 3:
-                    if img.shape[2] == 1:
-                        img = np.stack((img[:, :, 0],) * 3, axis=-1)
-                    elif img.shape[2] == 4:
-                        img = img[..., :3]
-                    elif img.shape[2] == 3:
-                        pass
-                    else:
-                        raise ValueError(
-                            "Item %s: invalid image shape: unexpected number of channels (%s)" % (item.id, img.shape[2])
-                        )
-                else:
-                    raise ValueError(
-                        "Item %s: invalid image shape: unexpected number of dimensions (%s)" % (item.id, len(img.shape))
-                    )
+        if self.load_state_paths and not self._sample_keys:
+            for state_path in self.load_state_paths:
+                self.load_state(state_path)
 
-                if self.algorithm == Algorithm.gradient:
-                    # Calculate gradient
-                    img = self._cgrad_feature(img)
-                else:
-                    raise NotImplementedError
-                all_imgs.append(img)
-            else:
-                log.debug("Skipping item %s: no image data available", item.id)
+        if not self._sample_keys:
+            working_subset = self._extractor.get_subset(self.working_subset)
+            for item in working_subset:
+                state = self.compute_state(item)
+                if state is not None:
+                    self._sample_keys.append(state[0])
+                    self._embeddings.append(state[1])
 
-        if self.num_cut and self.num_cut > len(all_imgs):
+        if self.save_state_path:
+            self.save_state(self.save_state_path)
+
+        if self.num_cut and self.num_cut > len(self._embeddings):
             raise ValueError("The number of images is smaller than the cut you want")
 
         if self.algorithm == Algorithm.gradient:
             all_key, fidx, kept_index, key_counter, removed_index_with_sim = self._gradient_based(
-                all_imgs, **self.algorithm_specific
+                self._embeddings, **self.algorithm_specific
             )
         else:
             raise NotImplementedError
@@ -256,7 +329,12 @@ class NDR(Transform, CliPlugin):
             self.over_sample,
             self.under_sample,
         )
-        self.kept_item_id = set(having_image[ii].id for ii in kept_index)
+        self.kept_item_id = set(self._sample_keys[ii] for ii in kept_index)
+
+        if self.dump_kept_ids_path:
+            dump_path = Path(self.dump_kept_ids_path)
+            dump_path.parent.mkdir(parents=True, exist_ok=True)
+            dump_path.write_text("\n".join(str(item_id) for item_id in sorted(self.kept_item_id)) + "\n")
 
     def _gradient_based(self, all_imgs, block_shape=(4, 4), hash_dim=32, sim_threshold=0.5):
         if len(block_shape) != 2:
