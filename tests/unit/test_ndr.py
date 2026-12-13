@@ -1,3 +1,5 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 import numpy as np
@@ -291,3 +293,39 @@ class NDRTest(TestCase):
         self.assertEqual(tuple(result1.get_subset("train")), tuple(result2.get_subset("train")))
         self.assertNotEqual(tuple(result1.get_subset("train")), tuple(result3.get_subset("train")))
         self.assertNotEqual(tuple(result2.get_subset("train")), tuple(result3.get_subset("train")))
+
+    def test_ndr_state_api_and_cli_dump(self):
+        config = {"label1": 5, "label2": 5}
+        np.random.seed(42)
+        source = self._generate_dataset(config, 3)
+
+        with TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "ndr_state.npz"
+            dump_path = Path(tmpdir) / "kept_ids.txt"
+
+            direct = ndr.NDR(
+                source,
+                working_subset="train",
+                seed=12345,
+                save_state=state_path,
+                dump_kept_ids=dump_path,
+            )
+            direct_ids = direct.get_kept_item_ids()
+
+            self.assertTrue(state_path.is_file())
+            self.assertTrue(dump_path.is_file())
+            self.assertEqual(dump_path.read_text().splitlines(), [str(x) for x in direct_ids])
+
+            from_saved = ndr.NDR(source, working_subset="train", seed=12345, load_state=state_path)
+            self.assertEqual(from_saved.get_kept_item_ids(), direct_ids)
+
+            manual = ndr.NDR(source, working_subset="train", seed=12345)
+            states = [manual.compute_state(item) for item in source.get_subset("train")]
+            manual.append_state([s for s in states if s is not None])
+            self.assertEqual(manual.get_kept_item_ids(), direct_ids)
+
+            parsed = ndr.NDR.parse_cmdline(
+                ["--working_subset", "train", "--save_state", str(state_path), "--dump_kept_ids", str(dump_path)]
+            )
+            self.assertEqual(parsed["save_state"], str(state_path))
+            self.assertEqual(parsed["dump_kept_ids"], str(dump_path))
