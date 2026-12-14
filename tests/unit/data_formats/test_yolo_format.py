@@ -4,6 +4,7 @@
 
 # pylint: disable=signature-differs
 
+import os
 import os.path as osp
 from copy import deepcopy
 from typing import Any, Dict, Optional, Type
@@ -234,3 +235,30 @@ def test_yolo_export_keeps_non_crowd_regions(test_dir, is_crowd_value, caplog):
     assert len(lines) == 2
     assert sorted(line.split(" ")[0] for line in lines) == ["1", "2"]
     assert "crowd region(s)" not in caplog.text
+
+
+def test_yolo_ultralytics_inplace_save_removes_deleted_items(test_dir):
+    dataset = Dataset.from_iterable(
+        [
+            DatasetItem(
+                id=i,
+                subset=subset,
+                media=Image.from_numpy(data=np.ones((4, 6, 3))),
+                annotations=[Bbox(0, 1, 2, 2, label=0)],
+            )
+            for i, subset in [(1, "train"), (2, "train"), (3, "val")]
+        ],
+        categories=["label_0"],
+    )
+    dataset.export(test_dir, "yolo_ultralytics", save_media=True)
+
+    dataset.remove(2, "train")
+    dataset.save(save_media=True)
+
+    assert {"1.jpg"} == set(os.listdir(osp.join(test_dir, "images", "train")))
+    assert {"1.txt"} == set(os.listdir(osp.join(test_dir, "labels", "train")))
+    assert {"3.jpg"} == set(os.listdir(osp.join(test_dir, "images", "val")))
+    assert {"3.txt"} == set(os.listdir(osp.join(test_dir, "labels", "val")))
+
+    parsed = Dataset.import_from(test_dir, "yolo")
+    assert {("1", "train"), ("3", "val")} == {(item.id, item.subset) for item in parsed}
