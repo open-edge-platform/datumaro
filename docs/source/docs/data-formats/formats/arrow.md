@@ -79,6 +79,9 @@ The annotations are more than one like following.
 - 11: `Ellipse`
 
   ![ellipse](./images/arrow/shape.png)
+- 14: `RotatedBbox`
+
+  ![rotated_bbox](./images/arrow/shape.png)
 
 ### attributes (`binary`)
 The attributes of the entity. The byte order is little-endian.

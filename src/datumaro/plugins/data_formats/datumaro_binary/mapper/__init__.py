@@ -31,5 +31,6 @@ __all__ = [
     "PolyLineMapper",
     "PolygonMapper",
     "RleMaskMapper",
+    "RotatedBboxMapper",
     "StringMapper",
 ]

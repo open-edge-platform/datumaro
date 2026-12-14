@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
 import os
 import os.path as osp
 import shutil
@@ -11,6 +12,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+from datumaro.components.annotation import RotatedBbox
 from datumaro.components.dataset import Dataset, StreamDataset
 from datumaro.components.dataset_base import DatasetItem
 from datumaro.components.environment import Environment
@@ -339,3 +341,24 @@ class DatumaroFormatTest:
 
         actual = dataset_cls.import_from(dst_dir, format=self.format, allow_external_media=True)
         compare_datasets(helper_tc, source, actual, require_media=True)
+
+
+def test_can_save_rotated_bbox_under_own_key(test_dir):
+    source = Dataset.from_iterable(
+        [
+            DatasetItem(
+                "a",
+                subset="train",
+                annotations=[RotatedBbox(30.5, 30, 40, 20, -30.5, label=0, id=1)],
+            )
+        ],
+        categories=["cat"],
+    )
+    source.export(test_dir, format=DatumaroImporter.NAME)
+
+    ann_path = osp.join(test_dir, DatumaroPath.ANNOTATIONS_DIR, "train" + DatumaroPath.ANNOTATION_EXT)
+    with open(ann_path) as f:
+        (ann,) = json.load(f)["items"][0]["annotations"]
+    assert ann["type"] == "rotated_bbox"
+    assert ann["rotated_bbox"] == [30.5, 30.0, 40.0, 20.0, -30.5]
+    assert "points" not in ann
