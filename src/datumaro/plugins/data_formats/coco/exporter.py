@@ -142,6 +142,7 @@ class TemporaryWriters:
 class _TaskExporter:
     def __init__(self, context: "CocoExporter", subset: str, task: CocoTask, ann_dir: str, stream: bool):
         self._min_ann_id = 1
+        self._ann_ids = set()
         self._context = context
         self._subset = subset
         self._task = task
@@ -226,9 +227,10 @@ class _TaskExporter:
         return self._data["categories"]
 
     def _get_ann_id(self, annotation):
-        ann_id = 0 if self._context._reindex else annotation.id
+        ann_id = 0 if self._context._reindex or annotation.id in self._ann_ids else annotation.id
         if ann_id:
-            self._min_ann_id = max(ann_id, self._min_ann_id)
+            self._ann_ids.add(ann_id)
+            self._min_ann_id = max(ann_id + 1, self._min_ann_id)
         return ann_id
 
     @staticmethod
@@ -802,6 +804,8 @@ class CocoExporter(Exporter):
         self._merge_images = merge_images
 
         self._image_ids = {}
+        self._image_id_owners = {}
+        self._next_image_id = 1
 
         self._patch = None
 
@@ -830,14 +834,27 @@ class CocoExporter(Exporter):
     def _make_task_converters(self, subset: str):
         return {task: self._make_task_converter(task, subset) for task in (self._tasks or self._TASK_CONVERTER)}
 
+    def _reserve_image_ids(self, subset):
+        # The first item with an id owns it, and generated ids start after the largest one.
+        self._image_id_owners = {}
+        for item in subset:
+            image_id = cast(item.attributes.get("id"), int)
+            if image_id is not None:
+                self._image_id_owners.setdefault(image_id, item.id)
+                self._next_image_id = max(image_id + 1, self._next_image_id)
+
     def _get_image_id(self, item):
-        image_id = self._image_ids.get(item.id)
+        if self._reindex:
+            return self._image_ids.setdefault(item.id, len(self._image_ids) + 1)
+
+        key = (item.subset, item.id)
+        image_id = self._image_ids.get(key)
         if image_id is None:
-            if not self._reindex:
-                image_id = cast(item.attributes.get("id"), int, len(self._image_ids) + 1)
-            else:
-                image_id = len(self._image_ids) + 1
-            self._image_ids[item.id] = image_id
+            image_id = cast(item.attributes.get("id"), int)
+            if self._image_id_owners.get(image_id) != item.id:
+                image_id = self._next_image_id
+                self._next_image_id += 1
+            self._image_ids[key] = image_id
         return image_id
 
     def _apply_impl(self):
@@ -857,6 +874,8 @@ class CocoExporter(Exporter):
                 task_conv.save_categories(subset)
             if CocoTask.panoptic in task_converters:
                 self._make_segmentation_dir(subset_name)
+            if not self._reindex:
+                self._reserve_image_ids(subset)
 
             for item in pbar.iter(subset, desc=f"Exporting '{subset_name}'"):
                 try:

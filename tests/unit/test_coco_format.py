@@ -2620,6 +2620,42 @@ class CocoExporterTest:
             stream=stream,
         )
 
+    @pytest.mark.parametrize(
+        "ids, expected",
+        [([5, None, 6], [5, 7, 6]), ([1, 1, 2, 3], [1, 4, 2, 3]), ([None, 1, 2], [3, 1, 2])],
+    )
+    def test_original_ids_are_kept_and_unique_without_reindex(self, test_dir, stream: bool, ids, expected):
+        dataset = Dataset.from_iterable(
+            [
+                DatasetItem(
+                    id=str(i),
+                    subset="train",
+                    attributes={} if id_ is None else {"id": id_},
+                    annotations=[Bbox(0, 0, 1, 1, label=0, id=id_ or 0)],
+                )
+                for i, id_ in enumerate(ids)
+            ],
+            categories=["x"],
+        )
+
+        dataset.export(test_dir, "coco_instances", stream=stream)
+
+        data = parse_json_file(osp.join(test_dir, "annotations", "instances_train.json"))
+        assert [image["id"] for image in data["images"]] == expected
+        assert [(ann["id"], ann["image_id"]) for ann in data["annotations"]] == list(zip(expected, expected))
+
+    def test_same_named_images_keep_their_ids_without_reindex(self, test_dir, stream: bool):
+        ids = {"train": 5, "val": 9}
+        dataset = Dataset.from_iterable(
+            [DatasetItem(id="a", subset=subset, attributes={"id": id_}) for subset, id_ in ids.items()]
+        )
+
+        dataset.export(test_dir, "coco_image_info", stream=stream)
+
+        for subset, id_ in ids.items():
+            data = parse_json_file(osp.join(test_dir, "annotations", f"image_info_{subset}.json"))
+            assert [image["id"] for image in data["images"]] == [id_]
+
     def test_can_save_media_in_single_dir(self, test_dir, stream: bool):
         dataset = Dataset.from_iterable(
             [
