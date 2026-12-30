@@ -41,17 +41,20 @@ def _apply_offset(geom: BaseGeometry, roi_box: ShapelyPolygon) -> BaseGeometry:
 
 def _merge_mask(anns: AnnotationsForMerge, img_size: Tuple[int, int], *args, **kwargs) -> List[Mask]:
     merged_masks = []
-    group_by_label = defaultdict(list)
+    group_by_key = defaultdict(list)
 
     for ann, roi_int, _ in anns:
-        group_by_label[ann.label] += [(ann, roi_int)]
+        group_by_key[(ann.id, ann.label)] += [(ann, roi_int)]
 
-    for grouped_anns in group_by_label.values():
+    for grouped_anns in group_by_key.values():
         tiled_mask = np.zeros(shape=(img_size[0], img_size[1]), dtype=np.uint8)
 
         for ann, roi_int in grouped_anns:
             x, y, w, h = roi_int
-            tiled_mask[y : y + h, x : x + w] = ann.image
+            tiled_mask[y : y + h, x : x + w] = np.maximum(
+                tiled_mask[y : y + h, x : x + w],
+                ann.image.astype(np.uint8),
+            )
 
         merged_masks += [
             ann.wrap(
