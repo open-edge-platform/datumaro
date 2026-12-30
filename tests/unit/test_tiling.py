@@ -650,6 +650,91 @@ class MergeTileTest(_TestBase, TestCase):
             )
             compare_datasets(self, transformed, source, require_media=True)
 
+    def test_merge_tile_preserves_multiple_masks_per_label(self):
+        mask_a = np.zeros((100, 100), dtype=bool)
+        mask_a[5:15, 5:15] = True
+        mask_b = np.zeros((100, 100), dtype=bool)
+        mask_b[30:40, 30:40] = True
+        source = Dataset.from_iterable(
+            [
+                DatasetItem(
+                    "street",
+                    media=Image.from_numpy(np.zeros((100, 100, 3), dtype=np.uint8)),
+                    annotations=[
+                        Mask(mask_a, label=0, id=1, group=1, attributes={"part": "a"}),
+                        Mask(mask_b, label=0, id=2, group=2, attributes={"part": "b"}),
+                    ],
+                )
+            ],
+            categories=["car"],
+        )
+
+        transformed = (
+            source.transform("tile", grid_size=(2, 2), overlap=(0.0, 0.0), threshold_drop_ann=0.5)
+            .transform("merge_tile")
+        )
+
+        merged_item = next(iter(transformed))
+        merged_by_id = {ann.id: ann for ann in merged_item.annotations}
+        self.assertEqual(set(merged_by_id.keys()), {1, 2})
+        np.testing.assert_array_equal(merged_by_id[1].image, mask_a)
+        np.testing.assert_array_equal(merged_by_id[2].image, mask_b)
+        self.assertEqual(merged_by_id[1].group, 1)
+        self.assertEqual(merged_by_id[2].group, 2)
+        self.assertEqual(merged_by_id[1].attributes, {"part": "a"})
+        self.assertEqual(merged_by_id[2].attributes, {"part": "b"})
+
+    def test_merge_tile_keeps_default_id_masks_with_distinct_labels_separate(self):
+        mask_car = np.zeros((20, 20), dtype=bool)
+        mask_car[2:6, 2:6] = True
+        mask_tree = np.zeros((20, 20), dtype=bool)
+        mask_tree[12:16, 12:16] = True
+        source = Dataset.from_iterable(
+            [
+                DatasetItem(
+                    "scene",
+                    media=Image.from_numpy(np.zeros((20, 20, 3), dtype=np.uint8)),
+                    annotations=[Mask(mask_car, label=0), Mask(mask_tree, label=1)],
+                )
+            ],
+            categories=["car", "tree"],
+        )
+
+        transformed = (
+            source.transform("tile", grid_size=(2, 2), overlap=(0.0, 0.0), threshold_drop_ann=0.5)
+            .transform("merge_tile")
+        )
+
+        merged_by_label = {ann.label: ann for ann in next(iter(transformed)).annotations}
+        self.assertEqual(set(merged_by_label.keys()), {0, 1})
+        np.testing.assert_array_equal(merged_by_label[0].image, mask_car)
+        np.testing.assert_array_equal(merged_by_label[1].image, mask_tree)
+
+    def test_merge_tile_does_not_overwrite_same_key_masks(self):
+        mask_a = np.zeros((20, 20), dtype=bool)
+        mask_a[2:6, 2:6] = True
+        mask_b = np.zeros((20, 20), dtype=bool)
+        mask_b[12:16, 12:16] = True
+        source = Dataset.from_iterable(
+            [
+                DatasetItem(
+                    "overlap",
+                    media=Image.from_numpy(np.zeros((20, 20, 3), dtype=np.uint8)),
+                    annotations=[Mask(mask_a, label=0, id=0), Mask(mask_b, label=0, id=0)],
+                )
+            ],
+            categories=["car"],
+        )
+
+        transformed = (
+            source.transform("tile", grid_size=(2, 2), overlap=(0.2, 0.2), threshold_drop_ann=0.5)
+            .transform("merge_tile")
+        )
+
+        merged_anns = next(iter(transformed)).annotations
+        self.assertEqual(len(merged_anns), 1)
+        np.testing.assert_array_equal(merged_anns[0].image, mask_a | mask_b)
+
 
 @pytest.mark.parametrize("mask_type", ["dense", "rle", "lazy_rle"])
 def test_tile_mask_preserves_pixels_and_metadata(mask_type):
