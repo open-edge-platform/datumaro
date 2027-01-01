@@ -655,6 +655,66 @@ class CvatExporterTest(TestCase):
                 require_media=True,
             )
 
+    def _check_exported_frames(self, frames, expected_frames, **kwargs):
+        def make_dataset(item_frames):
+            return Dataset.from_iterable(
+                [
+                    DatasetItem(
+                        id=name,
+                        media=Image.from_numpy(data=np.ones((5, 10, 3))),
+                        annotations=[Bbox(x, 1, 2, 3, label=0, attributes={"occluded": False})],
+                        attributes={} if frame is None else {"frame": frame},
+                    )
+                    for x, (name, frame) in enumerate(zip("abcde", item_frames))
+                ],
+                categories=["label"],
+            )
+
+        with TestDir() as test_dir:
+            self._test_save_and_load(
+                make_dataset(frames),
+                partial(CvatExporter.convert, save_media=True, **kwargs),
+                test_dir,
+                target_dataset=make_dataset(expected_frames),
+                require_media=True,
+            )
+
+    def test_can_save_items_with_same_frame(self):
+        with self.assertLogs(level="WARNING") as logs:
+            # The second item can't get id 1, because the third item already has this frame
+            self._check_exported_frames([0, 0, 1], expected_frames=[0, 2, 1])
+        self.assertIn("1 item(s) got new ids", logs.output[0])
+
+    def test_can_save_items_with_and_without_frame(self):
+        self._check_exported_frames([None, None, 0, None, 0], expected_frames=[1, 2, 0, 3, 4])
+
+    def test_preserve_unique_frame_ids(self):
+        self._check_exported_frames([5, 2, 9], expected_frames=[5, 2, 9])
+
+    def test_reindex_items_with_same_frame(self):
+        self._check_exported_frames([0, 0, 1], expected_frames=[0, 1, 2], reindex=True)
+
+    def test_track_export_keeps_frame_numbers(self):
+        dataset = Dataset.from_iterable(
+            [
+                DatasetItem(
+                    id=name,
+                    media=Image.from_numpy(data=np.ones((5, 10, 3))),
+                    annotations=[Bbox(1, 1, 2, 3, label=0, attributes={"track_id": track_id})],
+                    attributes={"frame": frame},
+                )
+                for name, frame, track_id in [("a", 10, 0), ("b", 10, 1), ("c", 13, 0)]
+            ],
+            categories=["label"],
+        )
+
+        with TestDir() as test_dir:
+            dataset.export(test_dir, "cvat", use_track=True)
+            parsed = Dataset.import_from(test_dir, "cvat")
+
+            ann_counts = {item.attributes["frame"]: len(item.annotations) for item in parsed}
+            self.assertEqual({10: 2, 13: 1}, ann_counts)
+
     def test_inplace_save_writes_only_updated_data(self):
         expected = Dataset.from_iterable(
             [

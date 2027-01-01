@@ -115,7 +115,9 @@ Extra options for exporting to CVAT format:
   for exporting dataset (by default - keep original or use `.jpg`, if none)
 - `--save-dataset-meta` allow to export dataset with saving dataset meta
   file (by default `False`)
-- `--reindex` assign new indices to frames
+- `--reindex` assign new indices to all frames. By default, images keep their
+  frame numbers. An image gets a new number only if another image in the same
+  subset already has it
 - `--allow-undeclared-attrs` write annotation attributes even if they are not present in the input dataset metainfo
 
 When performing `convert` to CVAT format, you may encounter a warning message like the following:

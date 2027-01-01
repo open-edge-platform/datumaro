@@ -6,7 +6,7 @@ import logging as log
 import os
 import os.path as osp
 from collections import OrderedDict, defaultdict
-from itertools import chain
+from itertools import chain, count
 
 # Disable B406: import_xml_sax - the library is used for writing
 from xml.sax.saxutils import XMLGenerator  # nosec
@@ -176,8 +176,9 @@ class _SubsetWriter:
             for track in tracks:
                 self._write_track(track)
         else:
-            for index, item in enumerate(self._extractor):
-                self._write_item(item, index)
+            frame_ids = count() if self._context._reindex else self._get_frame_ids()
+            for item, frame_id in zip(self._extractor, frame_ids):
+                self._write_item(item, frame_id)
 
         self._writer.close_root()
 
@@ -231,12 +232,43 @@ class _SubsetWriter:
 
         return tracks
 
-    def _write_item(self, item, index):
-        if not self._context._reindex:
-            index = cast(item.attributes.get("frame"), int, index)
+    def _get_frame_ids(self):
+        """
+        Returns a unique image id for each item in the subset.
+
+        Images are identified by these ids on import, so items that share an id would be merged.
+        The first item with a frame keeps it, the next ones with the same frame get unused ids.
+        """
+        frames = [cast(item.attributes.get("frame"), int) for item in self._extractor]
+        known_frames = [frame for frame in frames if frame is not None]
+        reserved = set(known_frames)
+
+        repeated = len(known_frames) - len(reserved)
+        if repeated:
+            log.warning(
+                "Subset '%s': %d item(s) got new ids, because their frames are already used",
+                self._name,
+                repeated,
+            )
+
+        # New ids start after the largest frame, so they can't match a frame of a later item
+        new_ids = count(max([-1, *reserved]) + 1)
+        used = set()
+        frame_ids = []
+        for index, frame in enumerate(frames):
+            frame_id = index if frame is None else frame
+            # An item without a frame must not take the frame of a later item either
+            if frame_id in used or (frame is None and frame_id in reserved):
+                frame_id = next(i for i in new_ids if i not in used)
+            used.add(frame_id)
+            frame_ids.append(frame_id)
+
+        return frame_ids
+
+    def _write_item(self, item, frame_id):
         image_info = OrderedDict(
             [
-                ("id", str(index)),
+                ("id", str(frame_id)),
             ]
         )
         filename = self._context._make_image_filename(item)
